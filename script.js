@@ -1,9 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js";
-
 const $ = id => document.getElementById(id);
 const localKey = "taskzone_tarefas";
 let tasks = [], filter = "open", query = "", editing = null, ready = false, busy = false;
-let dbApi, db, user, unsubscribe, pendingLocal = [], session = 0;
 const uid = () => crypto.randomUUID();
 const notice = message => { $("notice").textContent = message; };
 const isDone = task => task.status === "concluida";
@@ -180,7 +177,7 @@ function render() {
       list.append(section);
     }
   }
-  for (const b of document.querySelectorAll("#list button,#add,#import,#export,#save,#migrate,#quickSave,#quickName"))
+  for (const b of document.querySelectorAll("#list button,#add,#import,#export,#save,#quickSave,#quickName"))
     b.disabled = !ready || busy;
 }
 function setSync(text, state) {
@@ -203,10 +200,8 @@ function localWrite(change) {
   localStorage.setItem(localKey, JSON.stringify(list));
   tasks = list;
 }
-function ref(id) { return dbApi.doc(db, "users", user.uid, "tasks", id); }
 async function patch(id, fields) {
-  if (user) await dbApi.updateDoc(ref(id), fields);
-  else localWrite(list => {
+  localWrite(list => {
     const t = list.find(t => t.id === id);
     if (!t) throw Error("Tarefa ausente.");
     Object.assign(t, fields);
@@ -214,26 +209,16 @@ async function patch(id, fields) {
 }
 async function create(fields) {
   const task = { ...fields, id: uid(), status: "afazer", arquivada: false, criadoEm: new Date().toISOString() };
-  if (user) await dbApi.setDoc(ref(task.id), task);
-  else localWrite(list => list.push(task));
+  localWrite(list => list.push(task));
   if (filter === "done" || filter === "archive") selectFilter("open");
 }
 async function merge(incoming) {
-  if (!user) {
-    localWrite(list => {
-      const ids = new Set(list.map(t => t.id));
-      for (const t of incoming) if (!ids.has(t.id)) { list.push(t); ids.add(t.id); }
-    });
-    return;
-  }
-  const originalSession = session;
-  for (const t of incoming) {
-    if (session !== originalSession) throw Error("A conta mudou. Repita a importação na conta desejada.");
-    const dest = ref(t.id);
-    await dbApi.runTransaction(db, async tx => {
-      if (!(await tx.get(dest)).exists()) tx.set(dest, t);
-    });
-  }
+  let added = 0;
+  localWrite(list => {
+    const ids = new Set(list.map(t => t.id));
+    for (const t of incoming) if (!ids.has(t.id)) { list.push(t); ids.add(t.id); added++; }
+  });
+  return added;
 }
 
 // ---------- Editor ----------
@@ -290,7 +275,7 @@ $("import").onclick = () => $("file").click();
 $("file").onchange = event => {
   const file = event.target.files[0];
   event.target.value = "";
-  if (file) run(async () => { await merge(validate(JSON.parse(await file.text()).tarefas)); notice("Backup importado."); });
+  if (file) run(async () => { const added = await merge(validate(JSON.parse(await file.text()).tarefas)); notice(`Backup importado: ${added} tarefa(s) adicionada(s).`); });
 };
 $("export").onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify({ versao: 3, tarefas: tasks }, null, 2)], { type: "application/json" }));
@@ -298,82 +283,14 @@ $("export").onclick = () => {
   link.href = url; link.download = "taskzone-backup.json"; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-$("migrate").onclick = () => run(async () => {
-  await merge(pendingLocal);
-  localStorage.setItem("taskzone_migrado_" + user.uid, JSON.stringify(pendingLocal));
-  $("migration").hidden = true;
-  notice("Tarefas deste navegador copiadas para a conta.");
-});
 
-// ---------- Conta Google ----------
-function showLocal(message) {
-  tasks = localTasks(); ready = true;
-  setSync(message, "");
-  render();
-}
-function showProfile(account) {
-  $("profile").hidden = !account;
-  $("login").hidden = !!account || !firebaseConfig;
-  if (!account) return;
-  const name = account.displayName || account.email || "Conta Google";
-  $("displayName").textContent = name;
-  $("identity").textContent = account.email || "";
-  $("initial").textContent = name.trim()[0]?.toUpperCase() || "?";
-  $("avatar").hidden = !account.photoURL;
-  $("initial").hidden = !!account.photoURL;
-  if (account.photoURL) $("avatar").src = account.photoURL;
-}
+// ---------- Início ----------
 window.addEventListener("storage", event => {
-  if (!user && ready && (event.key === localKey || event.key === null)) {
+  if (ready && (event.key === localKey || event.key === null)) {
     try { tasks = localTasks(); render(); } catch (error) { notice(error.message); }
   }
 });
-async function start() {
-  $("today").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  render();
-  if (!firebaseConfig) return showLocal("Salvo só neste navegador. O login com Google ainda não foi configurado.");
-  const sdk = "https://www.gstatic.com/firebasejs/10.14.1/";
-  const [app, authApi, store] = await Promise.all(["firebase-app.js", "firebase-auth.js", "firebase-firestore.js"].map(path => import(sdk + path)));
-  const instance = app.initializeApp(firebaseConfig);
-  const auth = authApi.getAuth(instance);
-  dbApi = store; db = store.getFirestore(instance);
-  $("login").onclick = () => {
-    const provider = new authApi.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    authApi.signInWithPopup(auth, provider).catch(e => {
-      if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") notice(e.message);
-    });
-  };
-  $("logout").onclick = () => authApi.signOut(auth).catch(e => notice(e.message));
-  authApi.onAuthStateChanged(auth, account => {
-    const current = ++session;
-    unsubscribe?.(); user = account; tasks = []; ready = false; notice("");
-    $("editor").close(); $("migration").hidden = true;
-    showProfile(account);
-    render();
-    if (!account) {
-      try { showLocal("Salvo só neste navegador. Entre com Google para acessar suas tarefas em qualquer lugar."); }
-      catch (e) { notice(e.message); }
-      return;
-    }
-    setSync("Conectando à sua conta…", "");
-    unsubscribe = store.onSnapshot(store.collection(db, "users", account.uid, "tasks"), { includeMetadataChanges: true }, snapshot => {
-      if (current !== session) return;
-      tasks = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      ready = !snapshot.metadata.fromCache;
-      if (!ready) setSync("Aguardando conexão com o Google…", "");
-      else if (snapshot.metadata.hasPendingWrites) setSync("Salvando…", "");
-      else setSync("Sincronizado com sua conta Google", "ok");
-      render();
-      try {
-        pendingLocal = localTasks();
-        $("migration").hidden = !ready || !pendingLocal.length || localStorage.getItem("taskzone_migrado_" + account.uid) === JSON.stringify(pendingLocal);
-        $("migrationText").textContent = pendingLocal.length + " tarefa(s) salvas só neste navegador.";
-      } catch (e) { notice("Não foi possível ler a lista antiga. " + e.message); }
-    }, error => {
-      if (current !== session) return;
-      ready = false; render(); setSync("Falha ao sincronizar. Recarregue a página.", "err"); notice(error.message);
-    });
-  });
-}
-start().catch(error => { notice("Falha ao abrir o TaskZone. " + error.message); setSync("Erro ao iniciar", "err"); });
+$("today").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+try { tasks = localTasks(); ready = true; setSync($("sync").textContent, "ok"); }
+catch (error) { notice("Não foi possível ler as tarefas salvas. " + error.message); }
+render();

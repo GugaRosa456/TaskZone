@@ -43,15 +43,6 @@ button:disabled{opacity:.5;cursor:wait}
 .search{flex:1;max-width:420px;margin:0 auto;display:flex;align-items:center;gap:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:0 12px;color:var(--muted)}
 .search:focus-within{border-color:var(--brand)}
 .search input{border:0;background:transparent;outline:0;padding:9px 0;width:100%}
-.account{display:flex;align-items:center}
-.google-btn{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
-.google-btn svg{width:18px;height:18px}
-.profile{display:flex;align-items:center;gap:10px}
-.profile img,.initial{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none}
-.initial{display:grid;place-items:center;background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#fff;font-weight:700}
-.who{display:grid;line-height:1.2;max-width:200px}
-.who strong{font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.who small{font-size:.75rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Layout */
 .layout>*{min-width:0}
@@ -156,7 +147,6 @@ textarea{resize:vertical}
 @media (max-width:600px){
   .topbar{flex-wrap:wrap;gap:10px}
   .search{order:3;max-width:none;flex-basis:100%}
-  .who{display:none}
   .heading #add{position:fixed;right:18px;bottom:18px;z-index:6;width:58px;height:58px;border-radius:18px;padding:0;font-size:0}
   .heading #add span{font-size:1.6rem}
   .list{padding-bottom:80px}
